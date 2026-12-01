@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: API reference
+    url: https://github.com/KRoperUK/so-energy-py/blob/main/docs/api-reference.md
+    about: Endpoints, the auth flow and data quirks are documented here. Please read before opening an issue.
