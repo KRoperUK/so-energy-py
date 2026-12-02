@@ -1,0 +1,21 @@
+{
+  "customerID": 100001,
+  "accountIDs": [200001, 200002],
+  "accountIDLastVisited": 200002,
+  "energySourceVote": "Solar",
+  "isDarkMode": false,
+  "isMarketingOptIn": false,
+  "firstName": "Alex",
+  "lastName": "Example",
+  "phone1": "01234 567890",
+  "phone2": "",
+  "email": "alex@example.com",
+  "isEligibleForMyNewAccount": false,
+  "address": {
+    "postcode": "AA1 1AA",
+    "addressLine1": "1 Example Street",
+    "countryCode": "GB",
+    "addressLine2": "Exampleton",
+    "addressLine3": ""
+  }
+}
