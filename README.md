@@ -49,8 +49,10 @@ Errors: `AuthError` (and its subclass `AccountLockedError`) when the login is re
 which you must not retry. `NotLoggedInError` when the token is missing, expired or
 rejected; log in again once. `ApiError` for anything else.
 
-The access token lasts about an hour. There is no refresh yet, so log in again when
-`client.logged_in` turns false.
+The access token lasts about an hour. Login also keeps the session's refresh cookie,
+and data calls refresh an expired token automatically, so one login lasts the
+session (about six months). When the refresh is rejected you get `NotLoggedInError`;
+log in again.
 
 Personal fields (name, email, account number) are excluded from the models' `repr`.
 Don't log them.

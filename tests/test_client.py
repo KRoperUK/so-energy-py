@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, date, datetime
@@ -18,12 +19,15 @@ from so_energy import (
     NotLoggedInError,
     SoEnergyClient,
 )
+from so_energy.client import REFRESH_COOKIE
 from so_energy.const import APP_VERSION, ORIGIN, PLATFORM
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TEST_HOST = "so.test"
 TEST_BASE_URL = f"https://{TEST_HOST}"
 LOGIN = "/api/v1/auth/login"
+REFRESH = "/api/v1/auth/refresh"
+PAST = "2000-01-01T00:00:00Z"
 FUTURE = "2099-01-01T00:00:00Z"
 
 Handler = Callable[[web.Request], Awaitable[web.Response]]
@@ -52,7 +56,8 @@ def _capture(captured: dict[str, Any], payload: Any, status: int = 200) -> Handl
 
 @pytest.fixture
 async def session() -> AsyncIterator[aiohttp.ClientSession]:
-    async with aiohttp.ClientSession() as client_session:
+    # No cookie jar: the client must send the refresh cookie explicitly.
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as client_session:
         yield client_session
 
 
@@ -61,13 +66,15 @@ def client(session: aiohttp.ClientSession) -> SoEnergyClient:
     return SoEnergyClient("user@example.com", "pw", session=session, base_url=TEST_BASE_URL)
 
 
-def _add_login(aresponses: ResponsesMockServer, expiry: str = FUTURE) -> None:
-    aresponses.add(
-        TEST_HOST,
-        LOGIN,
-        "POST",
-        _json({"accessToken": "tok", "accessTokenExpiry": expiry, "sessionExpiry": FUTURE}),
-    )
+def _session_response(token: str, expiry: str, refresh_token: str | None) -> web.Response:
+    resp = _json({"accessToken": token, "accessTokenExpiry": expiry, "sessionExpiry": FUTURE})
+    if refresh_token is not None:
+        resp.set_cookie(REFRESH_COOKIE, refresh_token, domain="so.test", httponly=True, secure=True)
+    return resp
+
+
+def _add_login(aresponses: ResponsesMockServer, expiry: str = FUTURE, refresh_token: str | None = "rt1") -> None:
+    aresponses.add(TEST_HOST, LOGIN, "POST", _session_response("tok", expiry, refresh_token))
 
 
 async def test_login_sends_app_headers_and_body(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
@@ -122,10 +129,13 @@ async def test_data_call_before_login_raises(client: SoEnergyClient) -> None:
         await client.customer()
 
 
-async def test_expired_token_counts_as_logged_out(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
-    _add_login(aresponses, expiry="2000-01-01T00:00:00Z")
+async def test_expired_token_without_refresh_cookie_needs_login(
+    client: SoEnergyClient, aresponses: ResponsesMockServer
+) -> None:
+    _add_login(aresponses, expiry=PAST, refresh_token=None)
     await client.login()
     assert not client.logged_in
+    assert not client.can_refresh
     with pytest.raises(NotLoggedInError):
         await client.customer()
 
@@ -279,8 +289,109 @@ async def test_logout_clears_token(client: SoEnergyClient, aresponses: Responses
     await client.logout()
 
     assert captured["headers"]["Authorization"] == "Bearer tok"
+    assert f"{REFRESH_COOKIE}=rt1" in captured["headers"]["Cookie"]
     assert not client.logged_in
+    assert not client.can_refresh
     await client.logout()  # no-op once logged out
+
+
+async def test_login_keeps_refresh_cookie(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
+    _add_login(aresponses)
+    await client.login()
+    assert client.can_refresh
+    assert client.session_expiry == datetime(2099, 1, 1, tzinfo=UTC)
+
+
+async def test_expired_token_is_refreshed_before_the_call(
+    client: SoEnergyClient, aresponses: ResponsesMockServer
+) -> None:
+    _add_login(aresponses, expiry=PAST)
+    refresh: dict[str, Any] = {}
+
+    async def refresh_handler(request: web.Request) -> web.Response:
+        refresh["headers"] = dict(request.headers)
+        refresh["body"] = await request.text()
+        return _session_response("tok2", FUTURE, "rt2")
+
+    data_call: dict[str, Any] = {}
+    aresponses.add(TEST_HOST, REFRESH, "POST", refresh_handler)
+    aresponses.add(TEST_HOST, "/api/v1/customers/me", "GET", _capture(data_call, _fixture("customer.json")))
+    await client.login()
+    await client.customer()
+
+    assert refresh["headers"]["Cookie"] == f"{REFRESH_COOKIE}=rt1"
+    assert "Authorization" not in refresh["headers"]
+    assert json.loads(refresh["body"]) == {"extendedSession": True}
+    assert data_call["headers"]["Authorization"] == "Bearer tok2"
+    assert client.logged_in
+    # A rotated refresh cookie replaces the old one.
+    assert client._refresh_token == "rt2"
+
+
+async def test_refresh_keeps_cookie_when_not_rotated(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
+    _add_login(aresponses)
+    aresponses.add(TEST_HOST, REFRESH, "POST", _session_response("tok2", FUTURE, None))
+    await client.login()
+    await client.refresh()
+    assert client._refresh_token == "rt1"
+
+
+async def test_concurrent_calls_refresh_once(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
+    _add_login(aresponses, expiry=PAST)
+    aresponses.add(TEST_HOST, REFRESH, "POST", _session_response("tok2", FUTURE, "rt2"))
+    for _ in range(2):
+        aresponses.add(TEST_HOST, "/api/v1/customers/me", "GET", _json(_fixture("customer.json")))
+    await client.login()
+    await asyncio.gather(client.customer(), client.customer())
+    aresponses.assert_plan_strictly_followed()
+
+
+async def test_rejected_refresh_needs_login(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
+    _add_login(aresponses, expiry=PAST)
+    aresponses.add(TEST_HOST, REFRESH, "POST", _error("x", 401))
+    await client.login()
+    with pytest.raises(NotLoggedInError):
+        await client.customer()
+    assert not client.can_refresh
+
+
+async def test_refresh_without_token_in_response_needs_login(
+    client: SoEnergyClient, aresponses: ResponsesMockServer
+) -> None:
+    _add_login(aresponses)
+    aresponses.add(TEST_HOST, REFRESH, "POST", _json({}))
+    await client.login()
+    with pytest.raises(NotLoggedInError):
+        await client.refresh()
+    assert not client.logged_in
+
+
+async def test_refresh_before_login_raises(client: SoEnergyClient) -> None:
+    with pytest.raises(NotLoggedInError):
+        await client.refresh()
+
+
+async def test_refresh_server_error_keeps_session(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
+    _add_login(aresponses)
+    aresponses.add(TEST_HOST, REFRESH, "POST", _error("999", 500))
+    await client.login()
+    with pytest.raises(ApiError):
+        await client.refresh()
+    assert client.can_refresh
+
+
+async def test_expired_session_cannot_refresh(client: SoEnergyClient, aresponses: ResponsesMockServer) -> None:
+    aresponses.add(
+        TEST_HOST,
+        LOGIN,
+        "POST",
+        _json({"accessToken": "tok", "accessTokenExpiry": PAST, "sessionExpiry": PAST}),
+    )
+    await client.login()
+    client._refresh_token = "rt1"
+    assert not client.can_refresh
+    with pytest.raises(NotLoggedInError):
+        await client.customer()
 
 
 async def test_owned_session_is_closed() -> None:
