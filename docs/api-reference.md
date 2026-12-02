@@ -103,9 +103,13 @@ no other cookies, is enough `[live]`. The response sets `auth_refresh_token`,
 
 Called while the access token is still valid, refresh returns the **same** access
 token and expiry, and the same refresh cookie `[live]`. So refresh only after
-`accessTokenExpiry`, as the app does. The app's code notes that a refresh
-invalidates the previous refresh token `[src]`, so a client keeps whatever
-`auth_refresh_token` the last response set.
+`accessTokenExpiry`, as the app does.
+
+Called after `accessTokenExpiry`, refresh returns a new access token valid for
+another hour, a **new** `auth_refresh_token`, and a `sessionExpiry` six months from
+the refresh, so an active session never runs out `[live]`. A client must keep
+whichever `auth_refresh_token` the last response set; the app's code notes that a
+refresh invalidates the previous one `[src]`.
 
 ### `POST /api/v1/auth/logout`
 
