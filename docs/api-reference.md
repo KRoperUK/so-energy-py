@@ -1,7 +1,8 @@
 # API reference
 
-> **Status: discovered from the app, not yet confirmed live.** Every fact carries
-> its evidence:
+> **Status: discovered from the app; auth, account, agreements and payment
+> schedule confirmed live on 2026-12-02. Usage and meters are not yet confirmed:
+> the test account's supply had not started.** Every fact carries its evidence:
 >
 > - `[src]`: read in the app's own TypeScript/Vue source, recovered from the source
 >   maps shipped in the Android app `energy.so.app` 202611.18.16. Cites the source
@@ -21,13 +22,17 @@ The Android app is a Capacitor WebView over the same Vue frontend as
 `https://www.so.energy/myaccount` `[src]`, so the app and the web account use one
 backend.
 
-Base URL: `https://portal-api-gateway-v2.so.energy` `[bundle]` (`src/api/client.ts`
-reads it from `VITE_API_GATEWAY_2_URL`).
+Base URL: `https://portal-api-gateway-v2.so.energy` `[bundle]` `[live]`
+(`src/api/client.ts` reads it from `VITE_API_GATEWAY_2_URL`).
 
 Every request carries these headers `[src]` (`src/api/client.ts`):
 
 - `x-platform`: the Capacitor platform, `android`, `ios` or `web`.
 - `x-app-version`: the app build, `202611.18.16` `[bundle]`.
+
+A plain HTTP client that sends these two headers plus `Origin: https://app.so.energy`
+(the Android WebView origin, `[bundle]` `capacitor.config.json`) is accepted `[live]`.
+Whether `Origin` is required was not tested.
 
 Authenticated requests also carry `Authorization: Bearer <accessToken>`. The app
 adds it to every path except `/api/v1/auth/*`, where only logout gets it `[src]`
@@ -48,15 +53,33 @@ Body (JSON): `email`, `password`, `extendedSession` (bool). The native app alway
 sends `extendedSession: true` `[src]` (`src/views/myaccount/authentication/login/Login.vue`).
 The request is made with credentials (cookies) `[src]`.
 
-The app reads these response fields `[src]` (`src/authentication/useAuthSession.ts`):
+The response `[src]` `[live]`:
 
-| Field | Meaning in the app |
-| --- | --- |
-| `accessToken` | bearer token |
-| `accessTokenExpiry` | date; the app refreshes once now is past it |
-| `sessionExpiry` | date; end of the refresh session |
+```json
+{
+  "accessToken": "…",
+  "accessTokenExpiry": "2026-01-01T13:00:00Z",
+  "sessionExpiry": "2026-07-01T12:00:00Z"
+}
+```
 
-Token lifetimes are set by the server only and are not hardcoded in the app `[src]`.
+- `accessToken`: the bearer token.
+- `accessTokenExpiry`: ISO 8601 UTC. One hour after login `[live]`. The app
+  refreshes once now is past it `[src]` (`src/authentication/useAuthSession.ts`).
+- `sessionExpiry`: ISO 8601 UTC, the end of the refresh session. Six months after
+  login with `extendedSession: true` `[live]`.
+
+Lifetimes are set by the server, not hardcoded in the app `[src]`. The figures
+above come from a single observation.
+
+Login also sets these cookies `[live]`:
+
+| Cookie | Domain | HttpOnly |
+| --- | --- | --- |
+| `auth_refresh_token` | `.so.energy` | yes |
+| `auth_is_logged_in` | `.so.energy` | no |
+| `JSESSIONID` | gateway host | yes |
+| `session-affinity-cookie` | gateway host | yes |
 
 Errors are `response.data.errorCode`, a value of the app's `ErrorCode` enum
 `[src]` (`src/api/model/errorCode.ts`):
@@ -70,26 +93,47 @@ Errors are `response.data.errorCode`, a value of the app's `ErrorCode` enum
 ### `POST /api/v1/auth/refresh`
 
 Body (JSON): `{extendedSession}`. Sent with credentials. Returns the same response
-as login `[src]` (`src/authentication/authenticationService.ts`). The request
-carries no token in the body or headers, so the refresh token must travel in a
-server-set cookie. That is inferred; the cookie's name is not in the client code
-`[unverified]`. A client therefore needs a cookie jar for the gateway host.
+as login `[src]` (`src/authentication/authenticationService.ts`). Nothing in the
+body or headers carries a token. The refresh token travels as the HttpOnly
+`auth_refresh_token` cookie set at login: the cookie is `[live]`, but its use by
+refresh is inferred and refresh has not been called live `[unverified]`. A client
+therefore needs a cookie jar.
 
 ### `POST /api/v1/auth/logout`
 
-Bearer and credentials, no body `[src]`.
+Bearer and credentials, no body `[src]`. Returns `200` `[live]`.
 
-### Session errors on data calls
+### Errors and session expiry
 
-A `403` on a data call makes the app show a "log in again" dialog `[src]`
+Without a token, `GET /api/v1/customers/me` returns `403` `[live]`. A `403` on a
+data call makes the app show a "log in again" dialog `[src]`
 (`src/authentication/handleAuthErrorInterceptor.ts`). The app has no global `401`
-handling `[src]`. Which status an expired token actually gets is `[unverified]`.
+handling `[src]`. Whether an *expired* token also gets `403` is `[unverified]`.
+
+Error bodies look like this `[live]`:
+
+```json
+{
+  "sessionId": "…",
+  "traceId": "…",
+  "message": "…",
+  "timestamp": null,
+  "errorCategory": "…",
+  "errorCode": "999",
+  "fields": [],
+  "causes": []
+}
+```
+
+`errorCode` is a string.
 
 ## Account model
 
-1. `GET /api/v1/customers/me` returns `accountIDs` (list), `accountIDLastVisited`
-   and `customerID` `[src]`. The app works on `accountIDLastVisited` `[src]`
-   (`src/lib/useGetAccountId.ts`).
+1. `GET /api/v1/customers/me` returns `customerID` (int), `accountIDs` (list of
+   int) and `accountIDLastVisited` (int) `[live]`. The app works on
+   `accountIDLastVisited` `[src]` (`src/lib/useGetAccountId.ts`). The response also
+   carries the customer's name, email, phones and postal address. A client must
+   not keep or log those.
 2. Every data call is scoped as `/api/v{1,2}/accounts/{accountId}/…`. Meter points
    for both fuels come from that account's `/meters` and `/agreements`.
 
@@ -97,30 +141,44 @@ handling `[src]`. Which status an expired token actually gets is `[unverified]`.
 
 | Path | Query | Model | Evidence |
 | --- | --- | --- | --- |
-| `/api/v1/customers/me` | — | `GetCustomerResponse` | `[src]` `api/customer/customer.ts` |
-| `/api/v1/accounts/{accountId}` | — | `GetAccountResponse` | `[src]` `api/account/account.ts` |
-| `/api/v1/accounts/{accountId}/agreements` | — | `AgreementsResponse[]` | `[src]` `api/account/account.ts` |
-| `/api/v1/accounts/{accountId}/meters` | — | `MeterResponse[]` | `[src]` `api/account/account.ts` |
-| `/api/v2/accounts/{accountId}/energyUsage` | `fromDate`, `toDate`, `granularity` | `EnergyUsageResponse` | `[src]` `api/energy-usage/energy-usage.ts` |
-| `/api/v2/accounts/{accountId}/paymentScheduleDetails` | — | `PaymentScheduleDetails` | `[src]` `api/payments/payments.ts` |
+| `/api/v1/customers/me` | — | `GetCustomerResponse` | `[src]` `[live]` |
+| `/api/v1/accounts/{accountId}` | — | `GetAccountResponse` | `[src]` `[live]` |
+| `/api/v1/accounts/{accountId}/agreements` | — | `AgreementsResponse[]` | `[src]` `[live]` |
+| `/api/v1/accounts/{accountId}/meters` | — | `MeterResponse[]` | `[src]`; `[]` before supply starts `[live]` |
+| `/api/v2/accounts/{accountId}/energyUsage` | `fromDate`, `toDate`, `granularity` | `EnergyUsageResponse` | `[src]`; `500` before supply starts `[live]` |
+| `/api/v2/accounts/{accountId}/paymentScheduleDetails` | — | `PaymentScheduleDetails` | `[src]` `[live]` |
 | `/api/v2/accounts/{accountId}/transactions` | `offset`, `limit` | `GetTransactionsResponse` | `[src]` `api/payments/payments.ts` |
 | `/api/v2/accounts/{accountId}/bills` | — | `BillSummary[]` | `[src]` `api/bill/bill.ts` |
 | `/api/v2/accounts/{accountId}/bills/{billId}/download` | — | `BillFileLinkResponse` (`link`, `id`) | `[src]` `api/bill/bill.ts` |
 
 ### Agreements: the tariff
 
-There is one agreement per fuel and meter point. The fields the app reads `[src]`
-(`src/views/myaccount/tariff/components/agreements/TariffAgreementsDetails.vue`,
-`src/lib/agreements.ts`):
+There is one agreement per fuel and meter point. The fields the app reads come
+from `[src]` (`src/views/myaccount/tariff/components/agreements/TariffAgreementsDetails.vue`,
+`src/lib/agreements.ts`), and the types from `[live]`:
 
-- `fuelType`: `Electricity` or `Gas`.
-- `isActive`, `startDate`, `endDate`. A null `endDate` means monthly rolling.
-- `displayName`.
-- `vatRate`: a fraction, so `0.05` means 5%.
-- `tariffStandingRateInPence`: pence per day.
-- `tariffRates[]`, each with `name`, `rateInPence` (pence per kWh), `startHour` and
-  `endHour`.
-- `meterpointID`.
+- `agreementID` and `meterpointID`: int. `meterpointIdentifier` (str) is the
+  MPAN or MPRN, which is a secret.
+- `fuelType`: str, `Electricity` or `Gas`.
+- `displayName` (the product name shown in the app), `tariffName`, `productCode`,
+  `productRateType`: str.
+- `isActive`: bool. It is `false` until the supply start date, even for the
+  agreement that is about to start `[live]`. `startsInFuture` is a bool.
+- `startDate`, `endDate`: ISO 8601 UTC (`2026-01-01T00:00:00Z`). A null
+  `endDate` means monthly rolling `[src]`.
+- `vatRate`: float, a fraction (`0.05` means 5%). It was `0.0` on a live
+  electricity agreement, matching the app's note that electricity VAT drops to 0%
+  `[src]` (`src/constants/tariff.ts`).
+- `tariffStandingRateInPence`: float, pence per day.
+- `tariffRates[]`: each entry has `name` (str, for example `standard`),
+  `rateInPence` (float, pence per kWh), and `startHour` and `endHour` (null for a
+  single rate) `[live]`.
+- Flat per-rate copies: `tariffStandardRateInPence`, `tariffDayRateInPence` and
+  `tariffNightRateInPence` (float). `isTariffMultirate` is a bool `[live]`.
+- `costPerYearInPounds`, `costPerMonthInPounds`,
+  `tariffEarlyTerminationChargeInPounds`: float. `tariffDurationInMonths`: int.
+  `isTariffVariable`, `isExportTariff`, `isSmartPayAsYouGo`, `canRenew`: bool.
+  `renewalFromDate`: str.
 
 The unit rates and the standing charge **include VAT**. The app shows "All rates
 incl. VAT." and gets the ex-VAT figure as `amount / (1 + vatRate)` `[src]`.
@@ -140,12 +198,44 @@ has:
 - `rateName`: `day`, `night` or `standard`.
 - `values[]`, each with `startDate`, `endDate`, `kwh` and `cost`.
 
+Before the supply start date, this call returns `500` with `errorCode` `"999"`,
+and `/meters` returns `[]` `[live]`. The response shape is therefore still
+`[src]` only.
+
 ### Balance and Direct Debit
 
-- `GetAccountResponse.balance` is in pounds. **Negative means in credit** `[src]`
-  (`src/components/cards/native-balance-card/NativeBalanceCard.vue`).
-- The next Direct Debit is `PaymentScheduleDetails.currentSchedule.nextPaymentAmountInPounds`
-  and `.nextPaymentDate` `[src]`.
+- `GetAccountResponse.balance` is a float in pounds `[live]`. **Negative means in
+  credit** `[src]` (`src/components/cards/native-balance-card/NativeBalanceCard.vue`).
+  Other account fields `[live]`:
+  - `accountID`: int.
+  - `startDate`: a plain date, `2026-01-01`.
+  - `closeDate`: null.
+  - `isOnSupply`, `isClosed`, `isTerminating`, `isWHDEligible`: bool.
+
+  The response also carries `accountNumber`, the supply and billing addresses and
+  `primaryContact`. All of these are secrets.
+- `PaymentScheduleDetails` `[live]`:
+
+  ```json
+  {
+    "currentSchedule": {
+      "startDate": "2026-01-01",
+      "endDate": null,
+      "isSeasonal": false,
+      "paymentDayOfTheMonth": 1,
+      "nextPaymentAmountInPounds": 0.0,
+      "nextPaymentDate": "2026-02-01",
+      "paymentAmount": {
+        "equalPaymentAmountInPounds": 0.0,
+        "summerPaymentAmountInPounds": 0.0,
+        "winterPaymentAmountInPounds": 0.0
+      }
+    },
+    "futureSchedule": null
+  }
+  ```
+
+  The amounts and the day of the month are illustrative.
 
 ### Meters and latest readings
 
