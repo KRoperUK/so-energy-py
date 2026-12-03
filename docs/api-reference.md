@@ -92,21 +92,34 @@ Errors are `response.data.errorCode`, a value of the app's `ErrorCode` enum
 
 ### `POST /api/v1/auth/refresh`
 
-Body (JSON): `{extendedSession}`. Sent with credentials. Returns the same response
-as login `[src]` (`src/authentication/authenticationService.ts`). Nothing in the
-body or headers carries a token. The refresh token travels as the HttpOnly
-`auth_refresh_token` cookie set at login: the cookie is `[live]`, but its use by
-refresh is inferred and refresh has not been called live `[unverified]`. A client
-therefore needs a cookie jar.
+Body (JSON): `{extendedSession}`. Returns the same response as login `[src]`
+(`src/authentication/authenticationService.ts`) `[live]`.
+
+Nothing in the body or headers carries a token. The refresh token travels as the
+HttpOnly `auth_refresh_token` cookie set at login (domain `so.energy`, max-age
+about six months). Sending that one cookie, with no `Authorization` header and
+no other cookies, is enough `[live]`. The response sets `auth_refresh_token`,
+`JSESSIONID` and `session-affinity-cookie` again `[live]`.
+
+Called while the access token is still valid, refresh returns the **same** access
+token and expiry, and the same refresh cookie `[live]`. So refresh only after
+`accessTokenExpiry`, as the app does.
+
+Called after `accessTokenExpiry`, refresh returns a new access token valid for
+another hour, a **new** `auth_refresh_token`, and a `sessionExpiry` six months from
+the refresh, so an active session never runs out `[live]`. A client must keep
+whichever `auth_refresh_token` the last response set; the app's code notes that a
+refresh invalidates the previous one `[src]`.
 
 ### `POST /api/v1/auth/logout`
 
-Bearer and credentials, no body `[src]`. Returns `200` `[live]`.
+Bearer and credentials, no body `[src]`. Returns `200` when the session cookies
+are sent `[live]`; without them it returns `500` `[live]`.
 
 ### Errors and session expiry
 
-Without a token, `GET /api/v1/customers/me` returns `403` `[live]`. A `403` on a
-data call makes the app show a "log in again" dialog `[src]`
+Without a token, or with a garbage one, `GET /api/v1/customers/me` returns `403`
+`[live]`. A `403` on a data call makes the app show a "log in again" dialog `[src]`
 (`src/authentication/handleAuthErrorInterceptor.ts`). The app has no global `401`
 handling `[src]`. Whether an *expired* token also gets `403` is `[unverified]`.
 

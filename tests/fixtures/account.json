@@ -1,0 +1,30 @@
+{
+  "accountID": 200002,
+  "accountNumber": "S0000000",
+  "balance": -12.34,
+  "startDate": "2026-01-01",
+  "closeDate": null,
+  "isWHDEligible": false,
+  "supplyAddress": {
+    "postcode": "AA1 1AA",
+    "addressLine1": "1 Example Street",
+    "countryCode": "GB",
+    "addressLine2": "Exampleton",
+    "addressLine3": ""
+  },
+  "billingAddress": {
+    "postcode": "AA1 1AA",
+    "addressLine1": "1 Example Street",
+    "countryCode": "GB",
+    "addressLine2": "Exampleton",
+    "addressLine3": ""
+  },
+  "isOnSupply": true,
+  "isClosed": false,
+  "isTerminating": false,
+  "primaryContact": {
+    "phone1": "01234 567890",
+    "phone2": "",
+    "email": "alex@example.com"
+  }
+}
