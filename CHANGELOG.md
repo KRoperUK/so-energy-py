@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/KRoperUK/so-energy-py/compare/v0.1.0...v0.2.0) (2026-12-03)
+
+
+### Features
+
+* add client with login, customer, account, agreements and payment schedule ([d69d3c4](https://github.com/KRoperUK/so-energy-py/commit/d69d3c4d79d4cf8a9687c2a9d74ccbaaca14f67a))
+* refresh expired access tokens with the session cookie ([25f2ce9](https://github.com/KRoperUK/so-energy-py/commit/25f2ce98025a5c0f32212c543d672d722b42fee1))
+* refresh expired access tokens with the session cookie ([3bd8b4a](https://github.com/KRoperUK/so-energy-py/commit/3bd8b4af10d121ebac71af498eabccaac1f56e3c))
+
+
+### Documentation
+
+* record that refresh after expiry rotates the cookie and extends the session ([8b29a9d](https://github.com/KRoperUK/so-energy-py/commit/8b29a9daea8a2e6d0118d6c88ca428f1df0bfb77))
+
 ## 0.1.0 (2026-12-02)
 
 
