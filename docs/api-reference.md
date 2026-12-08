@@ -1,8 +1,8 @@
 # API reference
 
-> **Status: discovered from the app; auth, account, agreements and payment
-> schedule confirmed live on 2026-12-02. Usage and meters are not yet confirmed:
-> the test account's supply had not started.** Every fact carries its evidence:
+> **Status: discovered from the app and confirmed live (2026-12-02 to 2026-12-08)
+> for auth, account, agreements, payment schedule, meters and energy usage.**
+> Every fact carries its evidence:
 >
 > - `[src]`: read in the app's own TypeScript/Vue source, recovered from the source
 >   maps shipped in the Android app `energy.so.app` 202611.18.16. Cites the source
@@ -157,8 +157,8 @@ Error bodies look like this `[live]`:
 | `/api/v1/customers/me` | — | `GetCustomerResponse` | `[src]` `[live]` |
 | `/api/v1/accounts/{accountId}` | — | `GetAccountResponse` | `[src]` `[live]` |
 | `/api/v1/accounts/{accountId}/agreements` | — | `AgreementsResponse[]` | `[src]` `[live]` |
-| `/api/v1/accounts/{accountId}/meters` | — | `MeterResponse[]` | `[src]`; `[]` before supply starts `[live]` |
-| `/api/v2/accounts/{accountId}/energyUsage` | `fromDate`, `toDate`, `granularity` | `EnergyUsageResponse` | `[src]`; `500` before supply starts `[live]` |
+| `/api/v1/accounts/{accountId}/meters` | — | `MeterResponse[]` | `[src]` `[live]`; `[]` before supply starts |
+| `/api/v2/accounts/{accountId}/energyUsage` | `fromDate`, `toDate`, `granularity` | `EnergyUsageResponse` | `[src]` `[live]`; `500` before supply starts |
 | `/api/v2/accounts/{accountId}/paymentScheduleDetails` | — | `PaymentScheduleDetails` | `[src]` `[live]` |
 | `/api/v2/accounts/{accountId}/transactions` | `offset`, `limit` | `GetTransactionsResponse` | `[src]` `api/payments/payments.ts` |
 | `/api/v2/accounts/{accountId}/bills` | — | `BillSummary[]` | `[src]` `api/bill/bill.ts` |
@@ -204,16 +204,40 @@ Parameters `[src]` (`src/views/myaccount/native/usage/components/NativeUsageGrap
 - `fromDate`, `toDate`: ISO 8601 UTC instants taken from Europe/London period
   boundaries. `toDate` is the start of the next period.
 
-The response is a list of series `[src]` (`src/lib/useUsageGraph.ts`). Each series
-has:
+The response is a list of series, one per fuel and meter register `[src]` `[live]`.
+Each series has:
 
 - `fuelType`: `ELECTRICITY` or `GAS`.
-- `rateName`: `day`, `night` or `standard`.
-- `values[]`, each with `startDate`, `endDate`, `kwh` and `cost`.
+- `rateName`: `Standard` on a single-rate meter `[live]`. It is **capitalised
+  here**, while the meter's registers say `standard`.
+- `meterpointId` and `registerId` (ints; note `meterpointId`, where `/meters` says
+  `meterpointID`), `granularity`, and the series' own `startDate` and `endDate`
+  `[live]`.
+- `values[]`, each with `startDate`, `endDate`, `kwh` and `cost`, all floats or
+  null `[live]`.
 
-Before the supply start date, this call returns `500` with `errorCode` `"999"`,
-and `/meters` returns `[]` `[live]`. The response shape is therefore still
-`[src]` only.
+Behaviour seen live (December 2026, so UTC equals UK time; BST not yet seen):
+
+- **Units.** `kwh` is kWh for **both fuels**. Gas is already converted from m³:
+  its `cost / kwh` equals the gas unit rate in p/kWh `[live]`.
+- **Cost.** `cost` is in pence and is exactly `kwh × unit rate` with VAT
+  included, so it **excludes the standing charge** `[live]`. Half-hourly costs
+  are rounded to 2 decimal places, so their ratio wobbles around the rate.
+- **Range limits.** `HH` works for up to one day per request, and any shorter
+  slice. Two days or more returns `500` / `"999"` `[live]`. `DAY` works over 60
+  days, but 400 days fails the same way `[live]`.
+- **What has data.** Half-hourly values appear only once the meter's
+  `readFrequency` is `HALF_HOURLY`. Before that, days have `DAY` totals but null
+  `HH` slots `[live]`. The first day after switching lacked its first 3 slots,
+  and its `DAY` total equalled the sum of the slots that had data `[live]`. Gas
+  had `DAY` totals but null `HH` slots on every day checked, including the day
+  electricity's `HH` data started `[live]`.
+- **Today.** Today's slots fill in during the day; partial data is returned
+  `[live]`.
+- **Partial aggregates.** `MONTH` and `WEEK` returned null for a period that was
+  still in progress, even though its days had data `[live]`.
+- **Before supply.** Days before the supply start are null. Before the supply had
+  started at all, this call returned `500` / `"999"` `[live]`.
 
 ### Balance and Direct Debit
 
@@ -252,15 +276,30 @@ and `/meters` returns `[]` `[live]`. The response shape is therefore still
 
 ### Meters and latest readings
 
-Each `MeterResponse` has these fields `[src]`:
+Each `MeterResponse` has these fields `[src]` `[live]`:
 
-- `isElectricity`, `isGas`, `isExportMeter`, `isSmartMeter`.
-- `readFrequency`: `MONTHLY`, `DAILY` or `HALF_HOURLY`.
+- `meterpointID`, `meterID` (ints).
+- `isElectricity`, `isGas`, `isExportMeter`, `isSmartMeter`, `isSmet2`,
+  `isFaultySmartMeter`.
+- `readFrequency`: `MONTHLY`, `DAILY` or `HALF_HOURLY`. A new smart meter showed
+  `DAILY` and later `HALF_HOURLY`. The customer switches it in the app, which
+  calls the write `POST /api/v1/customers/{id}/smartMeterReadingFrequency` `[src]`.
+- `unit`: the reading unit, `kWh` for electricity and `m3` for gas `[live]`
+  (`null` before the supply started).
+- `supplyStartDate` and `installDate`: plain dates. `simplifiedSupplyStatus`, for
+  example `ON_SUPPLY`.
 - `registers[]`, each with:
-  - `registerID`.
+  - `registerID` (int) and `digitCount`.
   - `rateName`: `day`, `night` or `standard`.
-  - `lastNonEstimatedReading`, with `value`, `readingDate` and `submittedDate`.
-  - `lastSmartReading`.
+  - `lastNonEstimatedReading` and `lastSmartReading`: null, or
+    `{value (float), readingDate (ISO UTC), submittedDate (null)}` `[live]`.
+- Also: `meterpointType`, `meterType`, `profileClass`, `gspGroup`,
+  `pendingSubmissionStatus`, `hasMeterTechnicalDetails`, the opening-reading
+  window and `switch*` fields.
+
+**Secrets:** `meterpointIdentifier` (MPAN/MPRN), `meterIdentifier`,
+`serialNumber` and `registerIdentifier` identify the meter. The library doesn't
+keep them.
 
 ## Data quirks
 
@@ -270,12 +309,12 @@ Each `MeterResponse` has these fields `[src]`:
 - **Timezone.** Usage `startDate` and `endDate` are converted to Europe/London for
   display. A clock-change day has 46 or 50 half-hours, and the app pads the
   missing hour in spring `[src]` (`src/lib/useUsageGraph.ts`).
-- A null `kwh` or `cost` means no data for that slot `[src]`.
+- A null `kwh` or `cost` means no data for that slot `[src]` `[live]`.
 - **Not yet known** `[unverified]`:
-  - whether usage `cost` includes VAT or the standing charge;
-  - whether gas `kwh` is already converted from m³ (the app labels both fuels kWh);
-  - how far back usage goes. The app only looks back 14 days to find the last day
-    with data `[src]` (`src/views/myaccount/energy-usage/useDaysMissing.ts`).
+  - BST behaviour: whether `DAY` values start at 23:00Z in summer, and whether
+    a clock-change day can be fetched as one `HH` request;
+  - how far back usage goes for a long-standing account;
+  - rate limits. None were hit over about 30 requests in a few minutes.
 
 ## Not yet wrapped
 

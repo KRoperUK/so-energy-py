@@ -1,0 +1,64 @@
+[
+  {
+    "meterpointID": 400002,
+    "meterpointIdentifier": "0000000000",
+    "meterIdentifier": "G000000",
+    "isElectricity": false,
+    "isGas": true,
+    "isMultirateMeter": false,
+    "registers": [
+      {
+        "registerID": 500002,
+        "registerIdentifier": "1",
+        "digitCount": 5,
+        "rateName": "standard",
+        "lastNonEstimatedReading": { "readingDate": "2026-01-02T00:00:00Z", "submittedDate": null, "value": 1234.5 },
+        "lastSmartReading": { "readingDate": "2026-01-02T00:00:00Z", "submittedDate": null, "value": 1234.5 }
+      }
+    ],
+    "meterID": 600002,
+    "meterpointType": "G",
+    "meterType": "S2",
+    "serialNumber": "G0000000000000",
+    "isSmartMeter": true,
+    "isSmet2": true,
+    "isExportMeter": false,
+    "supplyStartDate": "2026-01-01",
+    "installDate": "2020-01-01",
+    "unit": "m3",
+    "readFrequency": "HALF_HOURLY",
+    "isFaultySmartMeter": false,
+    "simplifiedSupplyStatus": "ON_SUPPLY"
+  },
+  {
+    "meterpointID": 400001,
+    "meterpointIdentifier": "0000000000000",
+    "meterIdentifier": "E000000",
+    "isElectricity": true,
+    "isGas": false,
+    "isMultirateMeter": false,
+    "registers": [
+      {
+        "registerID": 500001,
+        "registerIdentifier": "1",
+        "digitCount": 6,
+        "rateName": "standard",
+        "lastNonEstimatedReading": null,
+        "lastSmartReading": null
+      }
+    ],
+    "meterID": 600001,
+    "meterpointType": "E",
+    "meterType": "S2",
+    "serialNumber": "00X0000000",
+    "isSmartMeter": true,
+    "isSmet2": true,
+    "isExportMeter": false,
+    "supplyStartDate": "2026-01-01",
+    "installDate": "2020-01-01",
+    "unit": "kWh",
+    "readFrequency": "DAILY",
+    "isFaultySmartMeter": false,
+    "simplifiedSupplyStatus": "ON_SUPPLY"
+  }
+]

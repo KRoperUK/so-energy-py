@@ -1,0 +1,28 @@
+[
+  {
+    "meterpointId": 400002,
+    "registerId": 500002,
+    "rateName": "Standard",
+    "fuelType": "GAS",
+    "granularity": "HH",
+    "startDate": "2026-01-05T00:00:00Z",
+    "endDate": "2026-01-06T00:00:00Z",
+    "values": [
+      { "startDate": "2026-01-05T00:00:00Z", "endDate": "2026-01-05T00:30:00Z", "kwh": null, "cost": null },
+      { "startDate": "2026-01-05T00:30:00Z", "endDate": "2026-01-05T01:00:00Z", "kwh": null, "cost": null }
+    ]
+  },
+  {
+    "meterpointId": 400001,
+    "registerId": 500001,
+    "rateName": "Standard",
+    "fuelType": "ELECTRICITY",
+    "granularity": "HH",
+    "startDate": "2026-01-05T00:00:00Z",
+    "endDate": "2026-01-06T00:00:00Z",
+    "values": [
+      { "startDate": "2026-01-05T00:00:00Z", "endDate": "2026-01-05T00:30:00Z", "kwh": null, "cost": null },
+      { "startDate": "2026-01-05T00:30:00Z", "endDate": "2026-01-05T01:00:00Z", "kwh": 0.5, "cost": 12.5 }
+    ]
+  }
+]

@@ -12,8 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
-from so_energy import SoEnergyClient
+from so_energy import Granularity, SoEnergyClient
+
+UK = ZoneInfo("Europe/London")
 
 
 async def main() -> None:
@@ -42,6 +46,11 @@ async def main() -> None:
                     f"next payment: £{schedule.current.next_payment_amount_pounds} "
                     f"on {schedule.current.next_payment_date}"
                 )
+            # Yesterday, by UK day boundaries. Settled data can lag a day or more.
+            today = datetime.now(UK).replace(hour=0, minute=0, second=0, microsecond=0)
+            for series in await so.energy_usage(account_id, today - timedelta(days=1), today, Granularity.DAY):
+                for value in series.values:
+                    print(f"{series.fuel_type} {value.start.date()}: {value.kwh} kWh, {value.cost_pence}p")
         finally:
             await so.logout()
 
