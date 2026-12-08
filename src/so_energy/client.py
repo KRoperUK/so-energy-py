@@ -19,13 +19,14 @@ import asyncio
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
+from urllib.parse import urlencode
 
 from aiohttp import ClientError as AiohttpClientError
 from aiohttp import ClientSession
 
 from .const import APP_VERSION, BASE_URL, ORIGIN, PLATFORM
 from .exceptions import AccountLockedError, ApiError, AuthError, NotLoggedInError
-from .models import Account, Agreement, Customer, PaymentScheduleDetails
+from .models import Account, Agreement, Customer, Granularity, Meter, PaymentScheduleDetails, UsageSeries
 
 LOGIN_PATH = "/api/v1/auth/login"
 REFRESH_PATH = "/api/v1/auth/refresh"
@@ -149,16 +150,31 @@ class SoEnergyClient:
 
     async def agreements(self, account_id: int) -> list[Agreement]:
         """The account's tariff agreements: one per fuel, including ones that start in future."""
-        data = await self._send("GET", f"/api/v1/accounts/{account_id}/agreements")
-        if not isinstance(data, list):
-            raise ApiError("Expected a JSON list of agreements.")
-        return [Agreement.from_json(a) for a in data]
+        return [Agreement.from_json(a) for a in await self._list(f"/api/v1/accounts/{account_id}/agreements")]
 
     async def payment_schedule(self, account_id: int) -> PaymentScheduleDetails:
         """The current (and any future) Direct Debit schedule."""
         return PaymentScheduleDetails.from_json(
             await self._request("GET", f"/api/v2/accounts/{account_id}/paymentScheduleDetails")
         )
+
+    async def meters(self, account_id: int) -> list[Meter]:
+        """The account's meters and their latest readings."""
+        return [Meter.from_json(m) for m in await self._list(f"/api/v1/accounts/{account_id}/meters")]
+
+    async def energy_usage(
+        self, account_id: int, start: datetime, end: datetime, granularity: Granularity
+    ) -> list[UsageSeries]:
+        """Smart-meter consumption and cost per slot in ``[start, end)``, one series per fuel and rate.
+
+        ``start`` and ``end`` must be timezone-aware. The gateway rejects long
+        ranges with a 500 (``ApiError``): half-hourly (``HH``) works for one day
+        at a time and ``DAY`` for about 60 days. Slots without data have
+        ``kwh=None``; settled data lags by a day or more.
+        """
+        query = urlencode({"fromDate": _iso(start), "toDate": _iso(end), "granularity": granularity.value})
+        data = await self._list(f"/api/v2/accounts/{account_id}/energyUsage?{query}")
+        return [UsageSeries.from_json(s) for s in data]
 
     # -- internals -----------------------------------------------------------
 
@@ -194,6 +210,13 @@ class SoEnergyClient:
         body = await self._send(method, path, **kwargs)
         if not isinstance(body, dict):
             raise ApiError(f"Expected a JSON object from {path}")
+        return body
+
+    async def _list(self, path: str) -> list[dict[str, Any]]:
+        """GET a JSON list of objects."""
+        body = await self._send("GET", path)
+        if not isinstance(body, list) or not all(isinstance(x, dict) for x in body):
+            raise ApiError(f"Expected a JSON list from {path.split('?')[0]}")
         return body
 
     async def _send(
@@ -282,3 +305,10 @@ def _parse_datetime(value: Any) -> datetime | None:
         return datetime.fromisoformat(value)
     except ValueError:
         return None
+
+
+def _iso(value: datetime) -> str:
+    """A UTC instant in the app's format (JavaScript ``toISOString``): ``2026-01-01T00:00:00.000Z``."""
+    if value.tzinfo is None:
+        raise ValueError("energy_usage needs timezone-aware datetimes")
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")

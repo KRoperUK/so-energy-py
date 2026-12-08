@@ -9,7 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Any
+
+from .exceptions import ApiError
 
 
 def _date(value: Any) -> date | None:
@@ -195,4 +198,117 @@ class PaymentScheduleDetails:
         return cls(
             current=PaymentSchedule.from_json(current) if current else None,
             future=PaymentSchedule.from_json(future) if future else None,
+        )
+
+
+class Granularity(StrEnum):
+    """``granularity`` values for :meth:`SoEnergyClient.energy_usage` (the app's ``EnergyUsageGranularity``)."""
+
+    HH = "HH"
+    DAY = "DAY"
+    WEEK = "WEEK"
+    MONTH = "MONTH"
+    YEAR = "YEAR"
+
+
+@dataclass(frozen=True)
+class MeterReading:
+    value: float | None  # in the meter's ``unit``: kWh for electricity, m3 for gas
+    reading_date: datetime | None
+    submitted_date: datetime | None
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any] | None) -> MeterReading | None:
+        if not d:
+            return None
+        return cls(
+            value=d.get("value"),
+            reading_date=_datetime(d.get("readingDate")),
+            submitted_date=_datetime(d.get("submittedDate")),
+        )
+
+
+@dataclass(frozen=True)
+class Register:
+    register_id: int
+    rate_name: str | None  # "standard", "day" or "night"
+    last_non_estimated_reading: MeterReading | None
+    last_smart_reading: MeterReading | None
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any]) -> Register:
+        return cls(
+            register_id=d["registerID"],
+            rate_name=d.get("rateName"),
+            last_non_estimated_reading=MeterReading.from_json(d.get("lastNonEstimatedReading")),
+            last_smart_reading=MeterReading.from_json(d.get("lastSmartReading")),
+        )
+
+
+@dataclass(frozen=True)
+class Meter:
+    """One entry of ``GET /api/v1/accounts/{id}/meters``.
+
+    MPAN/MPRN, meter serial and the other identifiers the API returns are
+    deliberately not kept.
+    """
+
+    meterpoint_id: int
+    is_electricity: bool | None
+    is_gas: bool | None
+    is_smart_meter: bool | None
+    is_export_meter: bool | None
+    read_frequency: str | None  # "MONTHLY", "DAILY" or "HALF_HOURLY"
+    unit: str | None  # reading unit: "kWh" or "m3"
+    supply_start_date: date | None
+    registers: list[Register]
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any]) -> Meter:
+        return cls(
+            meterpoint_id=d["meterpointID"],
+            is_electricity=d.get("isElectricity"),
+            is_gas=d.get("isGas"),
+            is_smart_meter=d.get("isSmartMeter"),
+            is_export_meter=d.get("isExportMeter"),
+            read_frequency=d.get("readFrequency"),
+            unit=d.get("unit"),
+            supply_start_date=_date(d.get("supplyStartDate")),
+            registers=[Register.from_json(r) for r in d.get("registers") or []],
+        )
+
+
+@dataclass(frozen=True)
+class UsageValue:
+    start: datetime
+    end: datetime
+    kwh: float | None  # None: no data for the slot (yet)
+    cost_pence: float | None  # unit rate x kWh, VAT included, no standing charge
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any]) -> UsageValue:
+        start, end = _datetime(d.get("startDate")), _datetime(d.get("endDate"))
+        if start is None or end is None:
+            raise ApiError("Usage value without a valid startDate/endDate.")
+        return cls(start=start, end=end, kwh=d.get("kwh"), cost_pence=d.get("cost"))
+
+
+@dataclass(frozen=True)
+class UsageSeries:
+    """One series of ``GET /api/v2/accounts/{id}/energyUsage``: one fuel and register rate."""
+
+    fuel_type: str | None  # "ELECTRICITY" or "GAS"
+    rate_name: str | None  # e.g. "Standard"
+    meterpoint_id: int | None
+    register_id: int | None
+    values: list[UsageValue]
+
+    @classmethod
+    def from_json(cls, d: dict[str, Any]) -> UsageSeries:
+        return cls(
+            fuel_type=d.get("fuelType"),
+            rate_name=d.get("rateName"),
+            meterpoint_id=d.get("meterpointId"),
+            register_id=d.get("registerId"),
+            values=[UsageValue.from_json(v) for v in d.get("values") or []],
         )
