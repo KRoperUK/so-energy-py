@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/KRoperUK/so-energy-py/compare/v0.2.0...v0.3.0) (2026-12-08)
+
+
+### Features
+
+* add meters and energy usage ([be1bf16](https://github.com/KRoperUK/so-energy-py/commit/be1bf16ce4d8db1bc319c3bf867e9a1492cc8fa5))
+* add meters and energy usage ([9b51008](https://github.com/KRoperUK/so-energy-py/commit/9b51008b9f1399d49c9b6ce3b82bb5c694cad3d6))
+
 ## [0.2.0](https://github.com/KRoperUK/so-energy-py/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
