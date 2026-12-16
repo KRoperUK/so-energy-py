@@ -163,6 +163,9 @@ Error bodies look like this `[live]`:
 | `/api/v2/accounts/{accountId}/transactions` | `offset`, `limit` | `GetTransactionsResponse` | `[src]` `api/payments/payments.ts` |
 | `/api/v2/accounts/{accountId}/bills` | — | `BillSummary[]` | `[src]` `api/bill/bill.ts` |
 | `/api/v2/accounts/{accountId}/bills/{billId}/download` | — | `BillFileLinkResponse` (`link`, `id`) | `[src]` `api/bill/bill.ts` |
+| `/api/v1/accounts/{accountId}/state` | — | `AccountStates` (string enums) | `[src]` `api/account-state/account-state.ts` `[har]` |
+| `/api/v1/accounts/{accountId}/alerts-banners` | `alertTag` | `{alerts[], marketingBanner}` | `[src]` `api/alerts/alerts.ts` `[har]` |
+| `/api/v1/meterpoints/{meterpointId}/estimatedUsage` | — | `{meterpointId, meterpointType, rates[]}` | `[src]` `api/meter-point/meter-point.ts` `[har]` |
 
 ### Agreements: the tariff
 
@@ -229,9 +232,12 @@ Behaviour seen live (December 2026, so UTC equals UK time; BST not yet seen):
 - **What has data.** Half-hourly values appear only once the meter's
   `readFrequency` is `HALF_HOURLY`. Before that, days have `DAY` totals but null
   `HH` slots `[live]`. The first day after switching lacked its first 3 slots,
-  and its `DAY` total equalled the sum of the slots that had data `[live]`. Gas
-  had `DAY` totals but null `HH` slots on every day checked, including the day
-  electricity's `HH` data started `[live]`.
+  and its `DAY` total equalled the sum of the slots that had data `[live]`.
+  Both meters were `HALF_HOURLY` by 2026-12-08; electricity `HH` slots were
+  populated for 8-10 Dec and partial for 14 Dec, while 15 Dec was still null
+  `[har]`. Gas had `DAY` totals but null `HH` slots on every day checked from
+  5 to 15 Dec, including after both meters switched `[live]` `[har]` — whether
+  that is settling lag or daily-only gas is `[unverified]`.
 - **Today.** Today's slots fill in during the day; partial data is returned
   `[live]`.
 - **Partial aggregates.** `MONTH` and `WEEK` returned null for a period that was
@@ -282,8 +288,9 @@ Each `MeterResponse` has these fields `[src]` `[live]`:
 - `isElectricity`, `isGas`, `isExportMeter`, `isSmartMeter`, `isSmet2`,
   `isFaultySmartMeter`.
 - `readFrequency`: `MONTHLY`, `DAILY` or `HALF_HOURLY`. A new smart meter showed
-  `DAILY` and later `HALF_HOURLY`. The customer switches it in the app, which
-  calls the write `POST /api/v1/customers/{id}/smartMeterReadingFrequency` `[src]`.
+  `DAILY` and later `HALF_HOURLY` (both meters switched on 2026-12-05 `[har]`).
+  The customer switches it in the app, which calls the write
+  `POST /api/v1/customers/{id}/smartMeterReadingFrequency` `[src]`.
 - `unit`: the reading unit, `kWh` for electricity and `m3` for gas `[live]`
   (`null` before the supply started).
 - `supplyStartDate` and `installDate`: plain dates. `simplifiedSupplyStatus`, for
@@ -293,6 +300,7 @@ Each `MeterResponse` has these fields `[src]` `[live]`:
   - `rateName`: `day`, `night` or `standard`.
   - `lastNonEstimatedReading` and `lastSmartReading`: null, or
     `{value (float), readingDate (ISO UTC), submittedDate (null)}` `[live]`.
+    Both were populated with `readingDate` 2026-12-15 `[har]`.
 - Also: `meterpointType`, `meterType`, `profileClass`, `gspGroup`,
   `pendingSubmissionStatus`, `hasMeterTechnicalDetails`, the opening-reading
   window and `switch*` fields.
@@ -316,6 +324,57 @@ keep them.
   - how far back usage goes for a long-standing account;
   - rate limits. None were hit over about 30 requests in a few minutes.
 
+### Other read-only endpoints seen in the 2026-12-16 web HAR `[har]`
+
+Shapes only; values are account-specific and stay out of the repo. These are
+documented for future data sources and are not wrapped yet.
+
+- `GET /api/v1/accounts/{accountId}/state` → 14 string fields: `smartPayAsYouGo`,
+  `reads`, `directDebit`, `agreements`, `openingMeterReading`, `complaints`,
+  `meterAppointment`, `billGeneration`, `brokerRenewal`, `flexMarketSubscription`,
+  `smartCharging`, `securityDeposit`, `directDebitSetup`, `supply`. Observed
+  values include `reads: submittedRecently`, `directDebit: activeFixed`,
+  `agreements: unknown`, `openingMeterReading: allSubmitted`,
+  `supply: onboardedRecently`, `billGeneration: noBillNewAccount`.
+- `GET /api/v1/meterpoints/{meterpointId}/estimatedUsage` →
+  `{meterpointId, meterpointType: "mpan"|"mprn", rates: [{usage, name}]}`. The web
+  UI renders `usage` as annual kWh ("X kWh a year") and fetches it during
+  onboarding / when there are no smart meters (`MeterpointEstimates.vue`,
+  `useGetEstimatedAnnualEnergyUsage.ts`).
+- `GET /api/v1/accounts/{accountId}/alerts-banners?alertTag=tariff` →
+  `{alerts: [{name, severity, title, subtitle, isDismissible, tags, buttonText,
+  buttonLink, actionTag, meterPoints}], marketingBanner}`. Observed one `info`
+  tariff price-cap notice.
+- Loyalty (no app source in the APK maps; `[har]` only):
+  - `GET /api/v1/accounts/{accountId}/loyalty/status?entries=false&draws=false` →
+    `{tenureInMonths, joinedDate, entries, enrolled, entriesBySource: {tenure,
+    renewal, fixing, moveWithUs, soAnniversary, referAFriend}, excluded, draws,
+    enrolledAt}`.
+  - `GET /api/v1/loyalty/draw` → `{name, displayName, startDateTime,
+    entryDeadlineDateTime, completionDateTime, status}`.
+  - `GET /api/v1/accounts/{accountId}/loyalty/draw` → `{eligibleForDraw,
+    alreadyEntered, rewards: [{name, quantity}], drawAllowsEntries}`.
+- `GET /api/v1/config/featureFlags` (no auth) returns 22 boolean feature flags.
+
+### Older gateway still live `[har]`
+
+`https://portal-api-gateway.so.energy` still answers for the legacy `/myaccount`
+pages, with different shapes from the v2 gateway:
+
+- `GET /api/v1/status` → `userSignedIn, email, admin, accountUnlocked,
+  accountRestricted, accountClosed, multipleAccounts, accountCanRenew,
+  blacklistedVoucher, referDisabledGlobally, firstName, lastName,
+  juniferAccountNumber, onVariableContract, smbpData{eligible, booked, failed,
+  bookingData}, hasOutstandingDeposit`.
+- `GET /api/v1/last_reading_status?meter_point_id={meterpointId}` →
+  `submissionTime, meterReadingSubmissionStatus, submissionValues[{value, type,
+  date, meterType}]` (both meters showed `SUBMITTED`).
+- `GET /smart-meter/meter-point/meter-reading-frequency?mpxns={mpxn,mpxn}` →
+  `{"frequency-consent": [{meter-point-id, frequency, mpxn, fromDt}]}`; both
+  meters showed `Half-Hourly` from 2026-12-05.
+- `POST /api/v1/auth/refresh` also exists here with a different response shape
+  (`email, token, refresh_token, exp, refresh_token_exp, last_login_at`).
+
 ## Not yet wrapped
 
 - `POST /api/v2/accounts/{accountId}/readings`: a paginated reading-history
@@ -326,6 +385,8 @@ keep them.
   - payments and Direct Debit set-up
   - `PATCH /api/v1/customers/{customerId}`, which sets `accountIDLastVisited`
   - renewals, quotes and preference updates
-- Other reads (`/state`, `/alerts-banners`, `/unbilled`, `/meterpoints/{id}/estimatedUsage`,
-  `/meterpoints/{id}/averageHHConsumption`, `/directDebits/current`) are not needed
-  yet.
+- Other reads (`/state`, `/alerts-banners`, `/unbilled`, `/bills`,
+  `/bills/final`, `/transactions`, `/directDebits/current`,
+  `/meterpoints/{id}/estimatedUsage`, `/meterpoints/{id}/averageHHConsumption`,
+  `/meterpoints/{id}/averageHHConsumption/shiftedCustomerProfile`, and the
+  legacy gateway routes above) are not wrapped yet.
