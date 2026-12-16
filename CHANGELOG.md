@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/KRoperUK/so-energy-py/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Documentation
+
+* record 2026-12-16 HAR endpoints and update agent notes ([59c3c85](https://github.com/KRoperUK/so-energy-py/commit/59c3c852b80119f4af3180b44e797726e9842f6b))
+* record 2026-12-16 HAR endpoints and update agent notes ([86e07b5](https://github.com/KRoperUK/so-energy-py/commit/86e07b5d1c72ec4ee9e3c7443f78cf7188e370ed))
+
 ## [0.3.0](https://github.com/KRoperUK/so-energy-py/compare/v0.2.0...v0.3.0) (2026-12-08)
 
 
